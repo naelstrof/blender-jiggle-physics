@@ -352,7 +352,7 @@ class JiggleGlobals:
     def on_unregister(self):
         self.is_rendering = False
         self.is_preroll = False
-        self.profiler = None
+        self.profiler = cProfile.Profile()
         self.area_overlays.clear()
         self.physics_resetting = False
         self.jiggle_object_virtual_point_cache.clear()
@@ -360,6 +360,7 @@ class JiggleGlobals:
         self.propagating_props = False
         if self.overlay_handler is not None:
             SpaceView3D.draw_handler_remove(self.overlay_handler, 'WINDOW')
+            self.overlay_handler = None
 
 
 _jiggle_globals = JiggleGlobals()
@@ -1094,6 +1095,7 @@ class ARMATURE_OT_JiggleCopy(Operator):
             other_bone.jiggle_blend = bone.jiggle_blend
             other_bone.jiggle_air_drag = bone.jiggle_air_drag
             other_bone.jiggle_friction = bone.jiggle_friction
+            other_bone.jiggle_collision_radius = bone.jiggle_collision_radius
         return {'FINISHED'}
 
 def jiggle_reset(context):
@@ -1349,8 +1351,17 @@ class ARMATURE_OT_JiggleBake(Operator):
                 _bake_debugger.log(f"Hidden objects: {len(hidden_objects)}")
                 _bake_debugger.log(f"Disabled modifiers: {len(disabled_modifiers)}")
             
+            # Bake range (preview range aware). Preroll must use the same range,
+            # otherwise the physics state at the first baked frame doesn't match.
+            if context.scene.use_preview_range:
+                frame_start = context.scene.frame_preview_start
+                frame_end = context.scene.frame_preview_end
+            else:
+                frame_start = context.scene.frame_start
+                frame_end = context.scene.frame_end
+
             # Now do preroll with optimized scene
-            duration = context.scene.frame_end - context.scene.frame_start
+            duration = max(frame_end - frame_start, 1)
             _jiggle_globals.is_preroll = False
 
             for col in bone_collections:
@@ -1366,11 +1377,11 @@ class ARMATURE_OT_JiggleBake(Operator):
                 
             if context.scene.jiggle.loop:
                 for preroll in reversed(range(context.scene.jiggle.preroll)):
-                    frame = context.scene.frame_end - (preroll%duration)
+                    frame = frame_end - (preroll%duration)
                     context.scene.frame_set(frame)
                     _jiggle_globals.is_preroll = True
             else:
-                context.scene.frame_set(context.scene.frame_start)
+                context.scene.frame_set(frame_start)
                 _jiggle_globals.is_preroll = True
                 virtual_particles = get_virtual_particles(context.scene)
                 jiggle_simulate(context.scene, context.evaluated_depsgraph_get(), virtual_particles, context.scene.jiggle.preroll)
@@ -1379,26 +1390,33 @@ class ARMATURE_OT_JiggleBake(Operator):
                 _bake_debugger.log("Preroll completed, starting actual bake...")
             
             # Bake phase
-            if context.scene.use_preview_range:
-                frame_start = context.scene.frame_preview_start
-                frame_end = context.scene.frame_preview_end
-            else:
-                frame_start = context.scene.frame_start
-                frame_end = context.scene.frame_end
-            
             if context.scene.jiggle.bake_debug:
                 _bake_debugger.log(f"Baking frames {frame_start} to {frame_end}")
                 _bake_debugger.log("Starting bpy.ops.nla.bake()...")
                 bake_start_time = time.time()
             
+            # Without NLA push, baking into a brand new action would drop the keys of
+            # every non-jiggle bone. Bake into a copy of the current action instead.
+            use_current_action = context.scene.jiggle.bake_overwrite
+            anim_data = context.object.animation_data
+            if not use_current_action and not context.scene.jiggle.bake_nla and anim_data and anim_data.action:
+                original_slot = anim_data.action_slot if bpy.app.version >= (4, 4, 0) else None
+                anim_data.action = anim_data.action.copy()
+                if original_slot is not None and anim_data.action_slot is None:
+                    anim_data.action_slot = anim_data.action.slots.get(original_slot.identifier)
+                use_current_action = True
+
+            bake_args = dict(frame_start = frame_start,
+                             frame_end = frame_end,
+                             only_selected = True,
+                             visual_keying = True,  # NOTE: This is necessary for jiggle physics!
+                             use_current_action = use_current_action,
+                             bake_types={'POSE'})
+            if bpy.app.version >= (5, 0, 0):
+                bake_args['channel_types'] = {'LOCATION','ROTATION','SCALE'}
+
             # Use the original NLA baking with already-optimized scene
-            bpy.ops.nla.bake(frame_start = frame_start,
-                            frame_end = frame_end,
-                            only_selected = True,
-                            visual_keying = True,  # NOTE: This is necessary for jiggle physics!
-                            use_current_action = context.scene.jiggle.bake_overwrite,
-                            bake_types={'POSE'},
-                            channel_types={'LOCATION','ROTATION','SCALE'})
+            bpy.ops.nla.bake(**bake_args)
             
             if context.scene.jiggle.bake_debug:
                 bake_duration = time.time() - bake_start_time
@@ -1406,6 +1424,7 @@ class ARMATURE_OT_JiggleBake(Operator):
             
             _jiggle_globals.is_preroll = False
             context.object.jiggle.freeze = True
+            self.report({'INFO'}, "Jiggle baked. Live preview is frozen on this armature: unfreeze it in the Jiggle Physics panel to preview again.")
             
             if not context.scene.jiggle.bake_overwrite:
                 if context.object.animation_data and context.object.animation_data.action:
@@ -1598,24 +1617,6 @@ class JIGGLE_PT_ConnectedBonesWarning(JigglePanel,Panel):
         box.label(text=f'You can safely ignore this if stretchiness is not desired.')
         self.layout.operator(JIGGLE_OT_bone_connected_disable.bl_idname, text='Disconnect Selected Bones')
 
-
-class JIGGLE_PT_NoKeyframesWarning(JigglePanel,Panel):
-    bl_label = ''
-    bl_parent_id = 'JIGGLE_PT_Settings'
-    bl_options = {'HEADER_LAYOUT_EXPAND'}
-    
-    @classmethod
-    def poll(cls,context):
-        return context.scene.jiggle.enable and context.object and not context.object.jiggle.mute and context.active_pose_bone and context.active_pose_bone.jiggle.enable and not is_bone_animated(context.active_pose_bone.id_data, context.active_pose_bone.name)
-    
-    def draw_header(self,context):
-        row=self.layout.row(align=True)
-        row.label(text='No Keyframes Detected', icon='ERROR')
-    
-    def draw(self,context):
-        box = self.layout.box()
-        box.label(text=f'Position and rotation keyframes are used for the rest pose.')
-        box.label(text=f'You can safely ignore this if you are using actions in the NLA.')
 
 class JIGGLE_PT_FrameSkippingEnabledWarning(JigglePanel,Panel):
     bl_label = ''
@@ -1827,6 +1828,7 @@ class JIGGLE_OT_AddJiggleBonePreset(AddPresetBase, Operator):
         'b.jiggle_blend',
         'b.jiggle_air_drag',
         'b.jiggle_friction',
+        'b.jiggle_collision_radius',
     ]
 
     # Directory to store the presets
@@ -2106,7 +2108,19 @@ def register():
     bpy.app.handlers.frame_change_pre.append(debug_frame_change_pre)
     bpy.app.handlers.frame_change_post.append(debug_frame_change_post)
 
+POSE_BONE_PROPS = (
+    'jiggle_angle_elasticity', 'jiggle_length_elasticity', 'jiggle_root_elasticity',
+    'jiggle_elasticity_soften', 'jiggle_gravity', 'jiggle_blend', 'jiggle_air_drag',
+    'jiggle_friction', 'jiggle_collision_radius',
+)
+
 def unregister():
+    bpy.utils.unregister_preset_path(os.path.dirname(__file__))
+    del PoseBone.jiggle
+    del Object.jiggle
+    del Scene.jiggle
+    for prop in POSE_BONE_PROPS:
+        delattr(PoseBone, prop)
     bpy.utils.unregister_class(JiggleBone)
     bpy.utils.unregister_class(JiggleObject)
     bpy.utils.unregister_class(JiggleScene)
