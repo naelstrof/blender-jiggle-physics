@@ -1599,24 +1599,6 @@ class JIGGLE_PT_ConnectedBonesWarning(JigglePanel,Panel):
         self.layout.operator(JIGGLE_OT_bone_connected_disable.bl_idname, text='Disconnect Selected Bones')
 
 
-class JIGGLE_PT_NoKeyframesWarning(JigglePanel,Panel):
-    bl_label = ''
-    bl_parent_id = 'JIGGLE_PT_Settings'
-    bl_options = {'HEADER_LAYOUT_EXPAND'}
-    
-    @classmethod
-    def poll(cls,context):
-        return context.scene.jiggle.enable and context.object and not context.object.jiggle.mute and context.active_pose_bone and context.active_pose_bone.jiggle.enable and not is_bone_animated(context.active_pose_bone.id_data, context.active_pose_bone.name)
-    
-    def draw_header(self,context):
-        row=self.layout.row(align=True)
-        row.label(text='No Keyframes Detected', icon='ERROR')
-    
-    def draw(self,context):
-        box = self.layout.box()
-        box.label(text=f'Position and rotation keyframes are used for the rest pose.')
-        box.label(text=f'You can safely ignore this if you are using actions in the NLA.')
-
 class JIGGLE_PT_FrameSkippingEnabledWarning(JigglePanel,Panel):
     bl_label = ''
     bl_parent_id = 'JIGGLE_PT_Settings'
