@@ -1351,8 +1351,15 @@ class ARMATURE_OT_JiggleBake(Operator):
                 _bake_debugger.log(f"Hidden objects: {len(hidden_objects)}")
                 _bake_debugger.log(f"Disabled modifiers: {len(disabled_modifiers)}")
             
+            if context.scene.use_preview_range:
+                frame_start = context.scene.frame_preview_start
+                frame_end = context.scene.frame_preview_end
+            else:
+                frame_start = context.scene.frame_start
+                frame_end = context.scene.frame_end
+
             # Now do preroll with optimized scene
-            duration = context.scene.frame_end - context.scene.frame_start
+            duration = max(frame_end - frame_start, 1)
             _jiggle_globals.is_preroll = False
 
             for col in bone_collections:
@@ -1368,11 +1375,11 @@ class ARMATURE_OT_JiggleBake(Operator):
                 
             if context.scene.jiggle.loop:
                 for preroll in reversed(range(context.scene.jiggle.preroll)):
-                    frame = context.scene.frame_end - (preroll%duration)
+                    frame = frame_end - (preroll%duration)
                     context.scene.frame_set(frame)
                     _jiggle_globals.is_preroll = True
             else:
-                context.scene.frame_set(context.scene.frame_start)
+                context.scene.frame_set(frame_start)
                 _jiggle_globals.is_preroll = True
                 virtual_particles = get_virtual_particles(context.scene)
                 jiggle_simulate(context.scene, context.evaluated_depsgraph_get(), virtual_particles, context.scene.jiggle.preroll)
@@ -1381,12 +1388,6 @@ class ARMATURE_OT_JiggleBake(Operator):
                 _bake_debugger.log("Preroll completed, starting actual bake...")
             
             # Bake phase
-            if context.scene.use_preview_range:
-                frame_start = context.scene.frame_preview_start
-                frame_end = context.scene.frame_preview_end
-            else:
-                frame_start = context.scene.frame_start
-                frame_end = context.scene.frame_end
             
             if context.scene.jiggle.bake_debug:
                 _bake_debugger.log(f"Baking frames {frame_start} to {frame_end}")
