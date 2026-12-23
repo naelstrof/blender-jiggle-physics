@@ -1873,7 +1873,7 @@ class JiggleBone(PropertyGroup):
 class JiggleScene(PropertyGroup):
     lastframe: IntProperty()
     loop: BoolProperty(name='Loop Physics', description='Physics continues as timeline loops', default=False)
-    preroll: IntProperty(name = 'Preroll', description='Frames to run simulation before bake', min=0, default=30)
+    preroll: IntProperty(name = 'Preroll', description='Frames to run simulation before bake', min=0, default=80)
     bake_overwrite: BoolProperty(name='Overwrite Current Action', description='Bake jiggle into current action, instead of creating a new one', default = False)
     bake_nla: BoolProperty(name='Current Action to NLA', description='Move existing animation on the armature into an NLA strip', default = False) 
     bake_debug: BoolProperty(
