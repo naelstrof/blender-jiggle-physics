@@ -1395,13 +1395,22 @@ class ARMATURE_OT_JiggleBake(Operator):
                 bake_start_time = time.time()
             
             # Use the original NLA baking with already-optimized scene
-            bpy.ops.nla.bake(frame_start = frame_start,
-                            frame_end = frame_end,
-                            only_selected = True,
-                            visual_keying = True,  # NOTE: This is necessary for jiggle physics!
-                            use_current_action = context.scene.jiggle.bake_overwrite,
-                            bake_types={'POSE'},
-                            channel_types={'LOCATION','ROTATION','SCALE'})
+            if bpy.app.version >= (5, 0, 0):
+                bpy.ops.nla.bake(frame_start = frame_start,
+                                frame_end = frame_end,
+                                only_selected = True,
+                                visual_keying = True,
+                                use_current_action = context.scene.jiggle.bake_overwrite,
+                                bake_types={'POSE'},
+                                channel_types={'LOCATION','ROTATION','SCALE'})
+            else:
+                bpy.ops.nla.bake(frame_start = frame_start,
+                                frame_end = frame_end,
+                                only_selected = True,
+                                visual_keying = True,
+                                use_current_action = context.scene.jiggle.bake_overwrite,
+                                bake_types={'POSE'})
+
             
             if context.scene.jiggle.bake_debug:
                 bake_duration = time.time() - bake_start_time
