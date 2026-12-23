@@ -360,6 +360,7 @@ class JiggleGlobals:
         self.propagating_props = False
         if self.overlay_handler is not None:
             SpaceView3D.draw_handler_remove(self.overlay_handler, 'WINDOW')
+            self.overlay_handler = None
 
 
 _jiggle_globals = JiggleGlobals()
