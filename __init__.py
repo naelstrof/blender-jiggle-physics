@@ -2135,6 +2135,8 @@ def unregister():
 
     global _jiggle_globals
     _jiggle_globals.on_unregister()
+
+    bpy.utils.unregister_preset_path(os.path.dirname(__file__))
     
 if __name__ == "__main__":
     register()
