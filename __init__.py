@@ -1087,6 +1087,7 @@ class ARMATURE_OT_JiggleCopy(Operator):
             other_bone.jiggle.collider_type = bone.jiggle.collider_type
             other_bone.jiggle.collider = bone.jiggle.collider
             other_bone.jiggle.collider_collection = bone.jiggle.collider_collection
+            other_bone.jiggle_collision_radius = bone.jiggle_collision_radius
             other_bone.jiggle_root_elasticity = bone.jiggle_root_elasticity
             other_bone.jiggle_angle_elasticity = bone.jiggle_angle_elasticity
             other_bone.jiggle_length_elasticity = bone.jiggle_length_elasticity
