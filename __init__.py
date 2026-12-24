@@ -326,6 +326,8 @@ class JiggleGlobals:
         self.physics_resetting = False
         self.jiggle_object_virtual_point_cache = {}
         self.jiggle_scene_virtual_point_cache = []
+        self.jiggle_scene_cache_scene = None
+        self.jiggle_scene_cache_objects = ()
         self.jiggle_baking = False
         self.overlay_handler = None
         self.propagating_props = False
@@ -349,17 +351,21 @@ class JiggleGlobals:
                 break
     def clear_per_object_caches(self):
         self.jiggle_object_virtual_point_cache.clear()
-        self.jiggle_scene_virtual_point_cache.clear()
+        self.clear_per_frame_caches()
+    def clear_object_cache(self, obj):
+        self.jiggle_object_virtual_point_cache.pop(obj, None)
+        self.clear_per_frame_caches()
     def clear_per_frame_caches(self):
         self.jiggle_scene_virtual_point_cache.clear()
+        self.jiggle_scene_cache_scene = None
+        self.jiggle_scene_cache_objects = ()
     def on_unregister(self):
         self.is_rendering = False
         self.is_preroll = False
         self.profiler = None
         self.area_overlays.clear()
         self.physics_resetting = False
-        self.jiggle_object_virtual_point_cache.clear()
-        self.jiggle_scene_virtual_point_cache.clear()
+        self.clear_per_object_caches()
         self.propagating_props = False
         if self.overlay_handler is not None:
             SpaceView3D.draw_handler_remove(self.overlay_handler, 'WINDOW')
@@ -712,6 +718,7 @@ def get_virtual_particles_obj(obj):
             particle.read()
         return jiggle_object_virtual_point_cache[obj]
 
+    mark_jiggle_tree(obj)
     virtual_particles_cache = []
     bones = obj.pose.bones
     def visit(bone, last_particle=None):
@@ -762,13 +769,18 @@ def get_virtual_particles(scene):
     global _jiggle_globals
     jiggle_baking = _jiggle_globals.jiggle_baking
     jiggle_scene_virtual_point_cache = _jiggle_globals.jiggle_scene_virtual_point_cache
-
-    if len(jiggle_scene_virtual_point_cache) > 0:
-        return jiggle_scene_virtual_point_cache 
     jiggle_objs = [obj for obj in scene.objects if obj.type == 'ARMATURE' and obj.jiggle.enable and not obj.jiggle.mute and (not obj.jiggle.freeze or jiggle_baking)]
+    jiggle_scene_cache_objects = tuple(jiggle_objs)
+    if _jiggle_globals.jiggle_scene_cache_scene == scene and _jiggle_globals.jiggle_scene_cache_objects == jiggle_scene_cache_objects:
+        return jiggle_scene_virtual_point_cache
+
+    scene_virtual_particles = []
     for obj in jiggle_objs:
-        jiggle_scene_virtual_point_cache.extend(get_virtual_particles_obj(obj))
-    return jiggle_scene_virtual_point_cache 
+        scene_virtual_particles.extend(get_virtual_particles_obj(obj))
+    jiggle_scene_virtual_point_cache[:] = scene_virtual_particles
+    _jiggle_globals.jiggle_scene_cache_scene = scene
+    _jiggle_globals.jiggle_scene_cache_objects = jiggle_scene_cache_objects
+    return jiggle_scene_virtual_point_cache
 
 def lerp(a, b, t):
     return a + (b - a) * t
@@ -856,7 +868,7 @@ def mark_jiggle_tree(obj):
     if not obj or obj.type != 'ARMATURE':
         return
     global _jiggle_globals
-    _jiggle_globals.clear_per_object_caches()
+    _jiggle_globals.clear_object_cache(obj)
     def visit(bone, last_jiggle_parent=None, promotion_queue=[]):
         jiggle_enabled = getattr(bone.jiggle, 'enable', False)
         jiggle_count = 0
@@ -902,6 +914,10 @@ def mark_jiggle_tree(obj):
     root_bones = [b for b in bones if b.parent is None]
     for bone in root_bones:
         visit(bone, None, [])
+
+@persistent
+def jiggle_file_load_post(_):
+    _jiggle_globals.clear_per_object_caches()
 
 def update_nested_jiggle_prop(self,context,prop): 
     global _jiggle_globals
@@ -2163,6 +2179,7 @@ def register():
     bpy.app.handlers.render_cancel.append(jiggle_render_cancel)
     bpy.app.handlers.animation_playback_pre.append(jiggle_playback_start)
     bpy.app.handlers.animation_playback_post.append(jiggle_playback_end)
+    bpy.app.handlers.load_post.append(jiggle_file_load_post)
 
     # Debugging for NLA Bake
     bpy.app.handlers.frame_change_pre.append(debug_frame_change_pre)
@@ -2205,6 +2222,7 @@ def unregister():
     bpy.app.handlers.render_cancel.remove(jiggle_render_cancel)
     bpy.app.handlers.animation_playback_pre.remove(jiggle_playback_start)
     bpy.app.handlers.animation_playback_post.remove(jiggle_playback_end)
+    bpy.app.handlers.load_post.remove(jiggle_file_load_post)
 
     # Debugging for NLA Bake
     bpy.app.handlers.frame_change_pre.remove(debug_frame_change_pre)
