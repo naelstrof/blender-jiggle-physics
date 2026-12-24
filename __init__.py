@@ -482,13 +482,18 @@ class VirtualParticle:
     def verlet_integrate(self, dt2, gravity, wind_force=ZERO_VEC):
         if not self.parent:
             return
-        delta = self.position - self.position_last
-        local_space_velocity = delta - (self.parent.position - self.parent.position_last)
-        velocity = delta - local_space_velocity
+
         if self.parent.parent:
-            self.working_position = self.position + velocity * (1.0-self.parent.jiggle_settings.air_drag) + local_space_velocity * (1.0-self.parent.jiggle_settings.friction) + gravity * self.parent.jiggle_settings.gravity * dt2 + wind_force * dt2
+            settings = self.parent.jiggle_settings
         else:
-            self.working_position = self.position + velocity * (1.0-self.jiggle_settings.air_drag) + local_space_velocity * (1.0-self.jiggle_settings.friction) + gravity * self.jiggle_settings.gravity * dt2 + wind_force * dt2
+            settings = self.jiggle_settings
+
+        delta = self.position - self.position_last
+        parent_delta = self.parent.position - self.parent.position_last
+        local_space_velocity = delta - parent_delta
+        velocity = delta - local_space_velocity
+
+        self.working_position = self.position + velocity * (1.0-settings.air_drag) + local_space_velocity * (1.0-settings.friction) + gravity * settings.gravity * dt2 + wind_force * dt2
 
     def mesh_collide(self, obj, depsgraph, pos):
         obj_mat = obj.matrix_world
