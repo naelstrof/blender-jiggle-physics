@@ -329,6 +329,9 @@ class JiggleGlobals:
         self.jiggle_baking = False
         self.overlay_handler = None
         self.propagating_props = False
+        self.bake_scene_name = None
+        self.bake_view_layer_name = None
+
     def get_area_overlay_properties(self, area):
         area_pointer = area.as_pointer()
         if area_pointer not in self.area_overlays:
@@ -998,6 +1001,9 @@ def jiggle_playback_end(scene):
 @persistent                
 def jiggle_post(scene,depsgraph):
     global _jiggle_globals
+    if _jiggle_globals.jiggle_baking:
+        if (scene.name_full != _jiggle_globals.bake_scene_name or depsgraph.view_layer.name != _jiggle_globals.bake_view_layer_name):
+            return
     _jiggle_globals.clear_per_frame_caches()
     physics_resetting = _jiggle_globals.physics_resetting
     jiggle_scene_virtual_point_cache = _jiggle_globals.jiggle_scene_virtual_point_cache
@@ -1278,8 +1284,6 @@ class ARMATURE_OT_JiggleBake(Operator):
             _bake_debugger.start_logging()
             _bake_debugger.log(f"Starting bake for object: {context.object.name}")
         
-        _jiggle_globals.jiggle_baking = True
-
         bone_collections = context.object.data.collections
         collection_visibility = {col.name: col.is_visible for col in bone_collections}
         collection_solo = {col.name: col.is_solo for col in bone_collections}
@@ -1288,6 +1292,9 @@ class ARMATURE_OT_JiggleBake(Operator):
         hidden_objects = []
         disabled_modifiers = []
 
+        _jiggle_globals.bake_scene_name = context.scene.name_full
+        _jiggle_globals.bake_view_layer_name = context.view_layer.name
+        _jiggle_globals.jiggle_baking = True
         try:
             def push_nla():
                 if context.scene.jiggle.bake_overwrite: return
@@ -1448,6 +1455,8 @@ class ARMATURE_OT_JiggleBake(Operator):
                 col.is_solo = collection_solo[col.name]
                 col.is_visible = collection_visibility[col.name]
             _jiggle_globals.jiggle_baking = False
+            _jiggle_globals.bake_scene_name = None
+            _jiggle_globals.bake_view_layer_name = None
             
             # Generate and save debug report (only if debugging enabled)
             if context.scene.jiggle.bake_debug:
