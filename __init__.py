@@ -490,10 +490,10 @@ class VirtualParticle:
 
         delta = self.position - self.position_last
         parent_delta = self.parent.position - self.parent.position_last
-        local_space_velocity = delta - parent_delta
-        velocity = delta - local_space_velocity
+        local_space_velocity = (delta - parent_delta) * (1.0-settings.friction)
+        velocity = (parent_delta + local_space_velocity) * (1.0-settings.air_drag)
 
-        self.working_position = self.position + velocity * (1.0-settings.air_drag) + local_space_velocity * (1.0-settings.friction) + gravity * settings.gravity * dt2 + wind_force * dt2
+        self.working_position = self.position + velocity + gravity * settings.gravity * dt2 + wind_force * dt2
 
     def mesh_collide(self, obj, depsgraph, pos):
         obj_mat = obj.matrix_world
