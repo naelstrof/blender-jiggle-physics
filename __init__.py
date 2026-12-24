@@ -838,6 +838,20 @@ def reset_bone(b):
     b.jiggle.rest_pose_position1 = b.jiggle.position1 = b.jiggle.position_last1 = head_pos
     b.jiggle.rest_pose_position2 = b.jiggle.position2 = b.jiggle.position_last2 = tail_pos
 
+def get_pose_bone_from_jiggle_settings(jiggle_settings):
+    try:
+        settings_pointer = jiggle_settings.as_pointer()
+        return next(
+            bone for bone in jiggle_settings.id_data.pose.bones
+            if bone.jiggle.as_pointer() == settings_pointer
+        )
+    except (AttributeError, StopIteration, TypeError, RuntimeError):
+        return None
+
+def should_propagate_jiggle_props(context):
+    scene_jiggle = getattr(getattr(context, 'scene', None), 'jiggle', None)
+    return getattr(scene_jiggle, 'propagate_bone_settings', True)
+
 def update_pose_bone_jiggle_prop(self,context,prop): 
     global _jiggle_globals
     if _jiggle_globals.propagating_props:
@@ -849,9 +863,13 @@ def update_pose_bone_jiggle_prop(self,context,prop):
     def keyframe(auto_key, b, prop):
         if auto_key and prop in ['jiggle_root_elasticity', 'jiggle_angle_elasticity', 'jiggle_length_elasticity', 'jiggle_elasticity_soften', 'jiggle_gravity', 'jiggle_blend', 'jiggle_air_drag', 'jiggle_friction']:
             b.keyframe_insert(data_path=prop, index=-1)
+    auto_key = bpy.context.scene.tool_settings.use_keyframe_insert_auto
+    if not should_propagate_jiggle_props(context):
+        if self in context.selected_pose_bones:
+            keyframe(auto_key, self, prop)
+        return
     _jiggle_globals.propagating_props = True
     try:
-        auto_key = bpy.context.scene.tool_settings.use_keyframe_insert_auto
         for b in context.selected_pose_bones:
             if b == self:
                 keyframe(auto_key, b, prop)
@@ -923,21 +941,32 @@ def update_nested_jiggle_prop(self,context,prop):
     global _jiggle_globals
     if _jiggle_globals.propagating_props:
         return
+    selected_pose_bones = context.selected_pose_bones if context.mode == 'POSE' else None
+    propagate = should_propagate_jiggle_props(context)
+    if prop != 'enable' and (not propagate or selected_pose_bones is None):
+        return
+
+    if prop == 'enable':
+        target_bone = get_pose_bone_from_jiggle_settings(self)
+        self.id_data.jiggle.enable = True
+        if propagate and selected_pose_bones is not None:
+            bones_to_update = list(selected_pose_bones)
+        else:
+            bones_to_update = []
+        if target_bone is not None and target_bone not in bones_to_update:
+            bones_to_update.append(target_bone)
+    else:
+        bones_to_update = list(selected_pose_bones)
+
     _jiggle_globals.propagating_props = True
     try:
-        if context.mode != 'POSE':
-            return
-        if context.selected_pose_bones is None:
-            return
-        if prop == 'enable':
-            self.id_data.jiggle.enable = True
-        for b in context.selected_pose_bones:
+        for b in bones_to_update:
             if getattr(b.jiggle,prop) == getattr(self,prop):
                 continue
             setattr(b.jiggle, prop, getattr(self,prop))
         if prop == 'enable':
             mark_jiggle_tree(self.id_data)
-            for b in context.selected_pose_bones:
+            for b in bones_to_update:
                 reset_bone(b)
     finally:
         _jiggle_globals.propagating_props = False
@@ -1574,6 +1603,7 @@ class JIGGLE_PT_Settings(JigglePanel, Panel):
         if not context.active_pose_bone:
             row.label(text = ' Select pose bone.')
             return
+        self.layout.row().prop(context.scene.jiggle, 'propagate_bone_settings', text='Auto-Propagate Property Changes')
 
 
 class JIGGLE_OT_bone_connected_disable(Operator):
@@ -1978,6 +2008,12 @@ class JiggleScene(PropertyGroup):
         name = 'Enable Scene',
         description = 'Enable jiggle on this scene',
         default = False,
+        override={'LIBRARY_OVERRIDABLE'},
+    )
+    propagate_bone_settings: BoolProperty(
+        name = 'Propagate Changes to Selected Bones',
+        description = 'Apply changed jiggle settings to all selected pose bones. With this disabled you can hold ALT while changing properties to use the standard built-in way to multi-edit.',
+        default = True,
         override={'LIBRARY_OVERRIDABLE'},
     )
     debug: BoolProperty(
