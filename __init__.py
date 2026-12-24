@@ -828,7 +828,8 @@ def mark_jiggle_tree(obj):
     def visit(bone, last_jiggle_parent=None, promotion_queue=[]):
         jiggle_enabled = getattr(bone.jiggle, 'enable', False)
         jiggle_count = 0
-        if last_jiggle_parent is None and jiggle_enabled:
+        is_jiggle_root = last_jiggle_parent is None and jiggle_enabled
+        if is_jiggle_root:
             last_jiggle_parent = bone
             bone.jiggle.mode = 'root'
         elif jiggle_enabled:
@@ -842,9 +843,8 @@ def mark_jiggle_tree(obj):
                     promoted_bone.jiggle.mode = 'normal'
                 last_bone = promoted_bone
             promotion_queue.clear()
-            bone.jiggle.mode = 'normal' if len(bone.children) > 0 else 'tip'
+            bone.jiggle.mode = 'normal'
             last_jiggle_parent = bone
-            jiggle_count += 1
         elif not jiggle_enabled and last_jiggle_parent is not None:
             promotion_queue.append(bone)
 
@@ -853,6 +853,10 @@ def mark_jiggle_tree(obj):
 
         for child in bone.children:
             jiggle_count += visit(child, last_jiggle_parent, promotion_queue.copy())
+        if jiggle_enabled and not is_jiggle_root:
+            if jiggle_count == 0:
+                bone.jiggle.mode = 'tip'
+            jiggle_count += 1
         if jiggle_count == 0:
             if bone.jiggle.mode == 'root':
                 bone.jiggle.mode = 'solo'
