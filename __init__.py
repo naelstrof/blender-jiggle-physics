@@ -1317,56 +1317,63 @@ class ARMATURE_OT_JiggleBake(Operator):
                     if active_modifiers:
                         _bake_debugger.log(f"  {obj.name} ({obj.type}): {len(active_modifiers)} active modifiers")
 
-            # Get all collision objects that must remain functional
-            collision_objects = set()
-            for armature_obj in [o for o in context.scene.objects if o.type == 'ARMATURE']:
-                for bone in armature_obj.pose.bones:
-                    if hasattr(bone, 'jiggle') and bone.jiggle.enable:
-                        if bone.jiggle.collider_type == 'Object' and bone.jiggle.collider:
-                            collision_objects.add(bone.jiggle.collider)
-                        elif bone.jiggle.collider_type == 'Collection' and bone.jiggle.collider_collection:
-                            for coll_obj in bone.jiggle.collider_collection.objects:
-                                collision_objects.add(coll_obj)
-
             if context.scene.jiggle.bake_debug:
-                _bake_debugger.log(f"Found {len(collision_objects)} collision objects")
-                for obj in collision_objects:
-                    _bake_debugger.log(f"  Collision object: {obj.name} ({obj.type})")
+                optimization_state = 'enabled' if context.scene.jiggle.bake_optimize else 'disabled'
+                _bake_debugger.log(f"Bake optimizations: {optimization_state}")
 
-            # Aggressively optimize the scene BEFORE preroll
-            for obj in context.scene.objects:
-                # Keep armatures, empties, and collision objects visible
-                if obj.type in ['ARMATURE', 'EMPTY'] or obj in collision_objects:
-                    # But still disable expensive modifiers on collision objects
-                    if obj in collision_objects:
+            if context.scene.jiggle.bake_optimize:
+                # Get all collision objects that must remain functional
+                collision_objects = set()
+                for armature_obj in [o for o in context.scene.objects if o.type == 'ARMATURE']:
+                    for bone in armature_obj.pose.bones:
+                        if hasattr(bone, 'jiggle') and bone.jiggle.enable:
+                            if bone.jiggle.collider_type == 'Object' and bone.jiggle.collider:
+                                collision_objects.add(bone.jiggle.collider)
+                            elif bone.jiggle.collider_type == 'Collection' and bone.jiggle.collider_collection:
+                                for coll_obj in bone.jiggle.collider_collection.objects:
+                                    collision_objects.add(coll_obj)
+
+                if context.scene.jiggle.bake_debug:
+                    _bake_debugger.log(f"Found {len(collision_objects)} collision objects")
+                    for obj in collision_objects:
+                        _bake_debugger.log(f"  Collision object: {obj.name} ({obj.type})")
+
+                # Aggressively optimize the scene BEFORE preroll
+                for obj in context.scene.objects:
+                    # Keep armatures, empties, and collision objects visible
+                    if obj.type in ['ARMATURE', 'EMPTY'] or obj in collision_objects:
+                        # But still disable expensive modifiers on collision objects
+                        if obj in collision_objects:
+                            for modifier in obj.modifiers:
+                                if modifier.type in ['NODES', 'SUBSURF', 'MULTIRES', 'FLUID', 'CLOTH', 'SOFT_BODY', 'OCEAN', 'DYNAMIC_PAINT']:
+                                    if modifier.show_viewport:
+                                        if context.scene.jiggle.bake_debug:
+                                            _bake_debugger.log(f"Disabling modifier {modifier.name} on collision object {obj.name}")
+                                        disabled_modifiers.append((obj, modifier))
+                                        modifier.show_viewport = False
+                        continue
+
+                    # For everything else: disable modifiers first, then hide
+                    else:
+                        # Disable all modifiers on objects we're about to hide
                         for modifier in obj.modifiers:
-                            if modifier.type in ['NODES', 'SUBSURF', 'MULTIRES', 'FLUID', 'CLOTH', 'SOFT_BODY', 'OCEAN', 'DYNAMIC_PAINT']:
-                                if modifier.show_viewport:
-                                    if context.scene.jiggle.bake_debug:
-                                        _bake_debugger.log(f"Disabling modifier {modifier.name} on collision object {obj.name}")
-                                    disabled_modifiers.append((obj, modifier))
-                                    modifier.show_viewport = False
-                    continue
-                    
-                # For everything else: disable modifiers first, then hide
-                else:
-                    # Disable all modifiers on objects we're about to hide
-                    for modifier in obj.modifiers:
-                        if modifier.show_viewport:
-                            disabled_modifiers.append((obj, modifier))
-                            modifier.show_viewport = False
-                    
-                    # Then hide the object
-                    if not obj.hide_viewport:
-                        hidden_objects.append(obj)
-                        obj.hide_viewport = True
+                            if modifier.show_viewport:
+                                disabled_modifiers.append((obj, modifier))
+                                modifier.show_viewport = False
 
-            # Log final scene state after early optimization (only if debugging enabled)
-            if context.scene.jiggle.bake_debug:
-                final_visible_objects = [obj for obj in context.scene.objects if not obj.hide_viewport]
-                _bake_debugger.log(f"Visible objects after EARLY optimization: {len(final_visible_objects)}")
-                _bake_debugger.log(f"Hidden objects: {len(hidden_objects)}")
-                _bake_debugger.log(f"Disabled modifiers: {len(disabled_modifiers)}")
+                        # Then hide the object
+                        if not obj.hide_viewport:
+                            hidden_objects.append(obj)
+                            obj.hide_viewport = True
+
+                # Log final scene state after early optimization (only if debugging enabled)
+                if context.scene.jiggle.bake_debug:
+                    final_visible_objects = [obj for obj in context.scene.objects if not obj.hide_viewport]
+                    _bake_debugger.log(f"Visible objects after EARLY optimization: {len(final_visible_objects)}")
+                    _bake_debugger.log(f"Hidden objects: {len(hidden_objects)}")
+                    _bake_debugger.log(f"Disabled modifiers: {len(disabled_modifiers)}")
+            elif context.scene.jiggle.bake_debug:
+                _bake_debugger.log("Scene optimization disabled; leaving all objects and modifiers unchanged")
             
             if context.scene.use_preview_range:
                 frame_start = context.scene.frame_preview_start
@@ -1386,9 +1393,9 @@ class ARMATURE_OT_JiggleBake(Operator):
             bpy.ops.pose.select_all(action='DESELECT')
             jiggle_select(context)
             jiggle_reset(context)
-            
             if context.scene.jiggle.bake_debug:
-                _bake_debugger.log("Starting preroll with optimized scene...")
+                optimization_state = 'with' if context.scene.jiggle.bake_optimize else 'without'
+                _bake_debugger.log(f"Starting preroll {optimization_state} scene optimizations...")
                 
             if context.scene.jiggle.loop:
                 for preroll in reversed(range(context.scene.jiggle.preroll)):
@@ -1796,6 +1803,7 @@ class JIGGLE_PT_Bake(JigglePanel,Panel):
         layout.use_property_decorate=False
         jiggle = context.scene.jiggle
         layout.prop(jiggle, 'preroll')
+        layout.prop(jiggle, 'bake_optimize')
         layout.prop(jiggle, 'bake_overwrite')
         row = layout.row()
         row.enabled = not jiggle.bake_overwrite
@@ -1902,6 +1910,11 @@ class JiggleScene(PropertyGroup):
     lastframe: IntProperty()
     loop: BoolProperty(name='Loop Physics', description='Physics continues as timeline loops', default=False)
     preroll: IntProperty(name = 'Preroll', description='Frames to run simulation before bake', min=0, default=80)
+    bake_optimize: BoolProperty(
+        name='Optimize Scene During Bake',
+        description='Hide unrelated objects and disable expensive modifiers while baking to improve performance',
+        default=True,
+    )
     bake_overwrite: BoolProperty(name='Overwrite Current Action', description='Bake jiggle into current action, instead of creating a new one', default = False)
     bake_nla: BoolProperty(name='Current Action to NLA', description='Move existing animation on the armature into an NLA strip', default = False) 
     bake_debug: BoolProperty(
