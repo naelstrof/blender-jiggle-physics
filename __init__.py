@@ -777,19 +777,46 @@ def is_bone_animated(armature, bone_name):
     anim_data = armature.animation_data
     if not anim_data or not anim_data.action:
         return False
+
+    bone = armature.pose.bones.get(bone_name)
+    if not bone:
+        return False
+
+    rotation_path = 'rotation_euler'
+    rotation_count = 3
+    if bone.rotation_mode == 'QUATERNION':
+        rotation_path = 'rotation_quaternion'
+        rotation_count = 4
+    elif bone.rotation_mode == 'AXIS_ANGLE':
+        rotation_path = 'rotation_axis_angle'
+        rotation_count = 4
+
+    transform_paths = {
+        'Location': (bone.path_from_id('location'), 3),
+        'Rotation': (bone.path_from_id(rotation_path), rotation_count),
+        'Scale': (bone.path_from_id('scale'), 3),
+    }
+
     if bpy.app.version < (5, 0, 0):
-        for fcurve in anim_data.action.fcurves:
-            if f'pose.bones["{bone_name}"]' in fcurve.data_path:
-                return True
+        fcurves = anim_data.action.fcurves
     else:
-        for slot in anim_data.action.slots:
-            channelbag = anim_utils.action_get_channelbag_for_slot(anim_data.action, slot)
-            if not channelbag:
-                continue
-            for fcurve in channelbag.fcurves:
-                if f'pose.bones["{bone_name}"]' in fcurve.data_path:
-                    return True
-    return False
+        slot = anim_data.action_slot
+        if not slot:
+            return False
+        channelbag = anim_utils.action_get_channelbag_for_slot(anim_data.action, slot)
+        if not channelbag:
+            return False
+        fcurves = channelbag.fcurves
+
+    keyed_indices = {path: set() for path, _ in transform_paths.values()}
+    for fcurve in fcurves:
+        if fcurve.data_path in keyed_indices and len(fcurve.keyframe_points) > 0:
+            keyed_indices[fcurve.data_path].add(fcurve.array_index)
+
+    return all(
+        set(range(component_count)).issubset(keyed_indices[path])
+        for path, component_count in transform_paths.values()
+    )
 
 def reset_bone(b):
     head_pos = (b.id_data.matrix_world@b.head)
@@ -1597,11 +1624,11 @@ class JIGGLE_PT_NoKeyframesWarning(JigglePanel,Panel):
     
     def draw_header(self,context):
         row=self.layout.row(align=True)
-        row.label(text='No Keyframes Detected', icon='ERROR')
+        row.label(text='Incomplete Transform Keyframes', icon='ERROR')
     
     def draw(self,context):
         box = self.layout.box()
-        box.label(text=f'Position and rotation keyframes are used for the rest pose.')
+        box.label(text='Location, rotation, and scale keyframes are required to define the rest pose.')
         box.label(text=f'You can safely ignore this if you are using actions in the NLA.')
 
 class JIGGLE_PT_BoneConstraintsWarning(JigglePanel,Panel):
