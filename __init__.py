@@ -374,6 +374,30 @@ class JiggleGlobals:
 
 _jiggle_globals = JiggleGlobals()
 
+def get_area_overlay_value(area, property_name):
+    if area is None or area.type != 'VIEW_3D':
+        return False
+    return getattr(_jiggle_globals.get_area_overlay_properties(area), property_name)
+
+def set_area_overlay_value(area, property_name, value):
+    if area is None or area.type != 'VIEW_3D':
+        return
+    setattr(_jiggle_globals.get_area_overlay_properties(area), property_name, bool(value))
+    _jiggle_globals.update_overlay_draw_handler()
+    area.tag_redraw()
+
+def get_show_rest_pose(self):
+    return get_area_overlay_value(bpy.context.area, 'overlay_pose')
+
+def set_show_rest_pose(self, value):
+    set_area_overlay_value(bpy.context.area, 'overlay_pose', value)
+
+def get_show_simulation(self):
+    return get_area_overlay_value(bpy.context.area, 'overlay_simulation')
+
+def set_show_simulation(self, value):
+    set_area_overlay_value(bpy.context.area, 'overlay_simulation', value)
+
 class JiggleSettings:
     def __init__(self, root_elasticity, angle_elasticity, length_elasticity, elasticity_soften, gravity, blend, air_drag, friction, collision_radius):
         self.angle_elasticity = angle_elasticity
@@ -1565,16 +1589,6 @@ class JigglePanel:
     def poll(cls,context):
         return context.object
 
-def draw_jiggle_overlay_menu(self, context):
-    global _jiggle_globals
-    area_properties = _jiggle_globals.get_area_overlay_properties(context.area)
-    self.layout.label(text="Jiggle Physics")
-    row = self.layout.row(align=True)
-    icon = 'CHECKBOX_HLT' if area_properties.overlay_pose else 'CHECKBOX_DEHLT'
-    row.operator(VIEW3D_OT_JiggleTogglePoseOverlay.bl_idname, text="Show Rest Pose", icon=icon, emboss=False)
-    icon = 'CHECKBOX_HLT' if area_properties.overlay_simulation else 'CHECKBOX_DEHLT'
-    row.operator(VIEW3D_OT_JiggleToggleSimulationOverlay.bl_idname, text="Show Simulation", icon=icon, emboss=False)
-
 class JIGGLE_PT_Settings(JigglePanel, Panel):
     bl_label = "Jiggle Physics"
 
@@ -1844,6 +1858,24 @@ class JIGGLE_PT_Utilities(JigglePanel,Panel):
         layout.prop(context.scene.jiggle, 'loop')
         layout.prop(context.scene.jiggle, 'simulate_during_scrub')
 
+class JIGGLE_PT_Debug(JigglePanel,Panel):
+    bl_label = 'Debug'
+    bl_parent_id = 'JIGGLE_PT_Utilities'
+    bl_options = {"DEFAULT_CLOSED"}
+
+    @classmethod
+    def poll(cls,context):
+        return context.scene.jiggle.enable
+
+    def draw(self,context):
+        layout = self.layout
+        layout.use_property_split=True
+        layout.use_property_decorate=False
+        col = layout.column(align=True)
+        col.prop(context.scene.jiggle, 'bake_debug')
+        col.prop(context.window_manager, 'jiggle_show_rest_pose')
+        col.prop(context.window_manager, 'jiggle_show_simulation')
+
 class JIGGLE_PT_Wind(JigglePanel,Panel):
     bl_label = 'Wind Force'
     bl_parent_id = 'JIGGLE_PT_Utilities'
@@ -1891,7 +1923,6 @@ class JIGGLE_PT_Bake(JigglePanel,Panel):
         row = layout.row()
         row.enabled = not jiggle.bake_overwrite
         row.prop(jiggle, 'bake_nla')
-        layout.prop(jiggle, 'bake_debug')
         layout.operator('armature.jiggle_bake')
 
 class JIGGLE_PT_JiggleBonePresets(PresetPanel, Panel):
@@ -2093,6 +2124,16 @@ class JiggleObject(PropertyGroup):
 def register():
     # Registers presets from the addon/presets folder, doesn't need /presets
     bpy.utils.register_preset_path(os.path.dirname(__file__))
+    bpy.types.WindowManager.jiggle_show_rest_pose = BoolProperty(
+        name='Show Rest Pose Overlay',
+        get=get_show_rest_pose,
+        set=set_show_rest_pose,
+    )
+    bpy.types.WindowManager.jiggle_show_simulation = BoolProperty(
+        name='Show Simulation Overlay',
+        get=get_show_simulation,
+        set=set_show_simulation,
+    )
     # These properties are strictly animatable properties, as nested properties cannot be animated on pose bones.
     PoseBone.jiggle_angle_elasticity = FloatProperty(
         name = 'Angle Elasticity',
@@ -2198,6 +2239,7 @@ def register():
     bpy.utils.register_class(JIGGLE_PT_Utilities)
     bpy.utils.register_class(JIGGLE_PT_Wind)
     bpy.utils.register_class(JIGGLE_PT_Bake)
+    bpy.utils.register_class(JIGGLE_PT_Debug)
     bpy.utils.register_class(JIGGLE_OT_bone_connected_disable)
     bpy.utils.register_class(JIGGLE_OT_bone_constraints_disable)
     bpy.utils.register_class(VIEW3D_OT_JiggleTogglePoseOverlay)
@@ -2208,8 +2250,6 @@ def register():
     bpy.utils.register_class(JIGGLE_OT_AddJiggleBonePreset)
 
 
-    bpy.types.VIEW3D_PT_overlay.append(draw_jiggle_overlay_menu)
-    
     bpy.app.handlers.frame_change_post.append(jiggle_post)
     bpy.app.handlers.render_pre.append(jiggle_render_pre)
     bpy.app.handlers.render_post.append(jiggle_render_post)
@@ -2223,6 +2263,8 @@ def register():
     bpy.app.handlers.frame_change_post.append(debug_frame_change_post)
 
 def unregister():
+    del bpy.types.WindowManager.jiggle_show_rest_pose
+    del bpy.types.WindowManager.jiggle_show_simulation
     bpy.utils.unregister_class(JiggleBone)
     bpy.utils.unregister_class(JiggleObject)
     bpy.utils.unregister_class(JiggleScene)
@@ -2239,9 +2281,10 @@ def unregister():
     bpy.utils.unregister_class(JIGGLE_PT_BoneConstraintsWarning)
     bpy.utils.unregister_class(JIGGLE_PT_MeshCollisionWarning)
     bpy.utils.unregister_class(JIGGLE_PT_FrameSkippingEnabledWarning)
-    bpy.utils.unregister_class(JIGGLE_PT_Utilities)
-    bpy.utils.unregister_class(JIGGLE_PT_Wind)
     bpy.utils.unregister_class(JIGGLE_PT_Bake)
+    bpy.utils.unregister_class(JIGGLE_PT_Wind)
+    bpy.utils.unregister_class(JIGGLE_PT_Debug)
+    bpy.utils.unregister_class(JIGGLE_PT_Utilities)
     bpy.utils.unregister_class(JIGGLE_OT_bone_connected_disable)
     bpy.utils.unregister_class(JIGGLE_OT_bone_constraints_disable)
     bpy.utils.unregister_class(VIEW3D_OT_JiggleTogglePoseOverlay)
@@ -2251,8 +2294,6 @@ def unregister():
     bpy.utils.unregister_class(JIGGLE_MT_JiggleBonePresets)
     bpy.utils.unregister_class(JIGGLE_OT_AddJiggleBonePreset)
 
-    bpy.types.VIEW3D_PT_overlay.remove(draw_jiggle_overlay_menu)
-    
     bpy.app.handlers.frame_change_post.remove(jiggle_post)
     bpy.app.handlers.render_pre.remove(jiggle_render_pre)
     bpy.app.handlers.render_post.remove(jiggle_render_post)
