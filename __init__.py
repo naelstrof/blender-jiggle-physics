@@ -504,7 +504,8 @@ class VirtualParticle:
     def mesh_collide(self, obj, depsgraph, pos):
         obj_mat = obj.matrix_world
         local_pos = obj_mat.inverted() @ pos
-        local_rad = self.parent.jiggle_settings.collision_radius
+        world_rad = self.parent.jiggle_settings.collision_radius
+        local_rad = world_rad / obj_mat.to_scale().x
         result, contact_pos, contact_norm, _ = obj.closest_point_on_mesh(
             local_pos,
             distance=local_rad,
