@@ -1920,9 +1920,7 @@ class JIGGLE_PT_Bake(JigglePanel,Panel):
         layout.prop(jiggle, 'preroll')
         layout.prop(jiggle, 'bake_optimize')
         layout.prop(jiggle, 'bake_overwrite')
-        row = layout.row()
-        row.enabled = not jiggle.bake_overwrite
-        row.prop(jiggle, 'bake_nla')
+        layout.prop(jiggle, 'bake_nla')
         layout.operator('armature.jiggle_bake')
 
 class JIGGLE_PT_JiggleBonePresets(PresetPanel, Panel):
@@ -2020,6 +2018,16 @@ class JiggleBone(PropertyGroup):
         update=lambda s, c: update_nested_jiggle_prop(s, c, 'collider_collection')
     )
     
+def _bake_overwrite_update(self, context):
+    if self.bake_overwrite:
+        self.bake_nla = False
+
+
+def _bake_nla_update(self, context):
+    if self.bake_nla:
+        self.bake_overwrite = False
+
+
 class JiggleScene(PropertyGroup):
     lastframe: IntProperty()
     loop: BoolProperty(name='Loop Physics', description='Physics continues as timeline loops', default=False)
@@ -2029,8 +2037,18 @@ class JiggleScene(PropertyGroup):
         description='Hide unrelated objects and disable expensive modifiers while baking to improve performance',
         default=True,
     )
-    bake_overwrite: BoolProperty(name='Overwrite Current Action', description='Bake jiggle into current action, instead of creating a new one', default = False)
-    bake_nla: BoolProperty(name='Current Action to NLA', description='Move existing animation on the armature into an NLA strip', default = False) 
+    bake_overwrite: BoolProperty(
+        name='Overwrite Current Action',
+        description='Bake jiggle into current action, instead of creating a new one',
+        default=False,
+        update=_bake_overwrite_update,
+    )
+    bake_nla: BoolProperty(
+        name='Current Action to NLA',
+        description='Move existing animation on the armature into an NLA strip',
+        default=False,
+        update=_bake_nla_update,
+    )
     bake_debug: BoolProperty(
         name='Enable Bake Debugging', 
         description='Enable detailed logging during bake process. Creates a text block with performance analysis', 
