@@ -1371,6 +1371,16 @@ class ARMATURE_OT_JiggleSelect(Operator):
         return {'FINISHED'}
 
 
+def _bake_has_unpreserved_action(context):
+    obj = getattr(context, 'object', None)
+    animation_data = getattr(obj, 'animation_data', None)
+    return bool(
+        animation_data and animation_data.action and
+        not context.scene.jiggle.bake_overwrite and
+        not context.scene.jiggle.bake_nla
+    )
+
+
 class ARMATURE_OT_JiggleBake(Operator):
     """Bake this object's visible jiggle bones to keyframes"""
     bl_idname = "armature.jiggle_bake"
@@ -1379,7 +1389,7 @@ class ARMATURE_OT_JiggleBake(Operator):
     
     @classmethod
     def poll(cls,context):
-        return context.object and context.mode == 'POSE' and context.object.type == 'ARMATURE' and context.object.jiggle.enable and not context.object.jiggle.mute
+        return context.object and context.mode == 'POSE' and context.object.type == 'ARMATURE' and context.object.jiggle.enable and not context.object.jiggle.mute and not _bake_has_unpreserved_action(context)
     
     # Modified ARMATURE_OT_JiggleBake.execute() method with debugging. This version applies optimizations earlier:
     def execute(self, context):
@@ -1551,7 +1561,7 @@ class ARMATURE_OT_JiggleBake(Operator):
             
             if not context.scene.jiggle.bake_overwrite:
                 if context.object.animation_data and context.object.animation_data.action:
-                    context.object.animation_data.action.name = 'JiggleAction'
+                    context.object.animation_data.action.name = f'{context.object.name}JiggleBake'
             
         finally:
             # Restore scene state
@@ -1921,7 +1931,12 @@ class JIGGLE_PT_Bake(JigglePanel,Panel):
         layout.prop(jiggle, 'bake_optimize')
         layout.prop(jiggle, 'bake_overwrite')
         layout.prop(jiggle, 'bake_nla')
-        layout.operator('armature.jiggle_bake')
+        if _bake_has_unpreserved_action(context):
+            layout.label(text='Active Action would be overwritten by baking.', icon='ERROR')
+            layout.label(text='Enable Current Action to NLA or push the action onto the NLA stack.')
+        bake_row = layout.row()
+        bake_row.enabled = not _bake_has_unpreserved_action(context)
+        bake_row.operator('armature.jiggle_bake')
 
 class JIGGLE_PT_JiggleBonePresets(PresetPanel, Panel):
     bl_label = "Jiggle Bone Presets"
@@ -2039,13 +2054,13 @@ class JiggleScene(PropertyGroup):
     )
     bake_overwrite: BoolProperty(
         name='Overwrite Current Action',
-        description='Bake jiggle into current action, instead of creating a new one',
+        description='Bake jiggle into the current active action, instead of creating a new one.',
         default=False,
         update=_bake_overwrite_update,
     )
     bake_nla: BoolProperty(
         name='Current Action to NLA',
-        description='Move existing animation on the armature into an NLA strip',
+        description='Move existing animation on the armature into an NLA strip, to prevent it from being lost, and to incorporate it into the jiggle simulation.',
         default=False,
         update=_bake_nla_update,
     )
