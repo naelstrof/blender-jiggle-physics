@@ -1389,7 +1389,7 @@ class ARMATURE_OT_JiggleBake(Operator):
     
     @classmethod
     def poll(cls,context):
-        return context.object and context.mode == 'POSE' and context.object.type == 'ARMATURE' and context.object.jiggle.enable and not context.object.jiggle.mute and not _bake_has_unpreserved_action(context)
+        return context.object and context.mode == 'POSE' and context.object.type == 'ARMATURE' and context.object.jiggle.enable and not context.object.jiggle.mute and not context.object.jiggle.freeze and not _bake_has_unpreserved_action(context)
     
     # Modified ARMATURE_OT_JiggleBake.execute() method with debugging. This version applies optimizations earlier:
     def execute(self, context):
@@ -1931,11 +1931,16 @@ class JIGGLE_PT_Bake(JigglePanel,Panel):
         layout.prop(jiggle, 'bake_optimize')
         layout.prop(jiggle, 'bake_overwrite')
         layout.prop(jiggle, 'bake_nla')
-        if _bake_has_unpreserved_action(context):
+        has_unpreserved_action = _bake_has_unpreserved_action(context)
+        is_frozen = context.object.jiggle.freeze
+        if is_frozen:
+            layout.label(text='This armature has jiggles frozen.', icon='ERROR')
+            layout.label(text='Unfreeze it with the freeze icon at the top before baking again.')
+        if has_unpreserved_action:
             layout.label(text='Active Action would be overwritten by baking.', icon='ERROR')
             layout.label(text='Enable Current Action to NLA or push the action onto the NLA stack.')
         bake_row = layout.row()
-        bake_row.enabled = not _bake_has_unpreserved_action(context)
+        bake_row.enabled = not is_frozen and not has_unpreserved_action
         bake_row.operator('armature.jiggle_bake')
 
 class JIGGLE_PT_JiggleBonePresets(PresetPanel, Panel):
