@@ -42,9 +42,7 @@ You can use this to visualize collision radius of bones:
 
 ## Usage
 
-- Find Jiggle Physics under the Animation tab by pressing the N key in the 3D viewport.
-
-![Animation tab](https://github.com/user-attachments/assets/839fcf23-f756-411f-aa3c-77a669a74d05)
+- Find the **Jiggle Physics** tab in the 3D View sidebar by pressing `N` in the 3D viewport.
 
 - Enable the scene's jiggle by clicking the closed eyeball.
 

@@ -1581,7 +1581,7 @@ class ARMATURE_OT_JiggleBake(Operator):
 
 
 class JigglePanel:
-    bl_category = 'Animation'
+    bl_category = 'Jiggle Physics'
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
     
